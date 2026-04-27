@@ -1,0 +1,29 @@
+# AttendX Backend — Python Dependencies
+# Install with: pip install -r requirements.txt
+
+# Web framework & server
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+
+# Supabase client
+supabase==2.10.0
+
+# Auth
+python-jose[cryptography]==3.3.0
+bcrypt==4.2.1
+passlib[bcrypt]==1.7.4
+email-validator
+
+# File uploads
+python-multipart==0.0.20
+
+# Environment variables
+python-dotenv==1.0.1
+
+# Face recognition (tensorflow pulled in by deepface automatically)
+deepface
+opencv-python
+tf-keras
+
+# HTTP client (let supabase pick compatible version — needs <0.28)
+httpx
