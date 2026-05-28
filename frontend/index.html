@@ -248,8 +248,9 @@
         <div class="section-title" id="admin-greeting">Admin Dashboard</div>
         <div class="tabs">
           <button class="tab active" onclick="switchAdminTab('overview')">Overview</button>
-          <button class="tab" onclick="switchAdminTab('teachers')">Teachers</button>
-          <button class="tab" onclick="switchAdminTab('classes')">Classes</button>
+          <button class="tab" onclick="switchAdminTab('teachers')">Teacher Approval Queue</button>
+          <button class="tab" onclick="switchAdminTab('manage')">Manage Teachers</button>
+          <button class="tab" onclick="switchAdminTab('classes')">Manage Classes</button>
         </div>
         
         <div id="admin-overview">
@@ -257,10 +258,14 @@
         </div>
         
         <div id="admin-teachers" class="hidden">
-           <div style="font-weight:700; margin-bottom:1rem">Pending Approvals</div>
-           <div id="admin-pending-list"></div>
+          <div style="font-weight:700; margin-bottom:1rem">Pending Approvals</div>
+          <div id="admin-pending-list"></div>
         </div>
 
+        <div id="admin-manage" class="hidden">
+          <div style="font-weight:700; margin-bottom:1rem">Approved Teachers</div>
+          <div id="admin-manage-list"></div>
+        </div>
         <div id="admin-classes" class="hidden">
            <div style="display:flex; gap:1rem; margin-bottom:1rem;">
               <input type="text" id="new-class-name" placeholder="Class name (e.g. CS101)" style="padding:0.5rem; border-radius:8px; border:1px solid var(--border); background:var(--surface); color:white" />
@@ -279,13 +284,7 @@
         </div>
 
         <div id="tab-take">
-          <div class="upload-zone" style="margin-bottom:1rem">
-            <input type="file" accept="image/*" onchange="handleTeacherSelfieUpload(event)" />
-            <div class="upload-icon">🤳</div>
-            <div class="upload-title">Upload teacher selfie</div>
-            <div class="upload-sub">Used only to verify teacher identity</div>
-          </div>
-
+          
           <div class="upload-zone">
             <input type="file" accept="image/*" onchange="handleClassPhotoUpload(event)" />
             <div class="upload-icon">📷</div>
@@ -320,20 +319,40 @@
         </div>
 
         <div id="tab-enroll" class="hidden">
-          <div style="color:var(--muted);font-size:0.88rem;margin-bottom:1.25rem;line-height:1.6">
-            Register a student's face once. The AI will store their face embedding so they can be recognized in future class photos.
+        <div
+            style="
+              color:var(--muted);
+              font-size:0.9rem;
+              margin-bottom:1.25rem;
+              line-height:1.6;
+            "
+          >
+            Enter the student's roll number.
+            The student must already be registered with a face photo.
           </div>
+
           <div class="login-form" style="max-width:100%">
-            <input type="text" id="enroll-name" placeholder="Student full name" />
-            <input type="text" id="enroll-roll" placeholder="Roll number" />
-            <div class="upload-zone" style="padding:1.5rem">
-              <input type="file" accept="image/*" onchange="handleEnrollPhoto(event)" />
-              <div class="upload-title" style="font-size:0.9rem" id="enroll-photo-label">Upload clear face photo</div>
-              <div class="upload-sub">Must show face clearly, good lighting</div>
-            </div>
-            <button class="btn-primary" onclick="enrollStudent()">Enroll Student</button>
+
+            <input
+              type="text"
+              id="enroll-roll"
+              placeholder="Enter student roll number"
+            />
+
+            <button
+              class="btn-primary"
+              onclick="enrollStudent()"
+            >
+              Enroll Student
+            </button>
+
           </div>
-          <div id="enrolled-list" style="margin-top:1.5rem"></div>
+
+          <div
+            id="enrolled-list"
+            style="margin-top:1.5rem"
+          ></div>
+
         </div>
       </div>
 
@@ -500,73 +519,155 @@ function doLogout() {
 }
 
 function switchAdminTab(t) {
-  ['overview','teachers','classes'].forEach(id => document.getElementById('admin-'+id).classList.toggle('hidden', id !== t));
+  ['overview','teachers','manage','classes'].forEach(id => document.getElementById('admin-'+id).classList.toggle('hidden', id !== t));
 }
 
 function switchTab(t) {
-  ['take','history','enroll'].forEach(id => document.getElementById('tab-'+id).classList.toggle('hidden', id !== t));
+  ['take', 'history', 'enroll'].forEach(id => {
+    document.getElementById('tab-' + id).classList.toggle('hidden', id !== t);
+  });
+
+  document.querySelectorAll('#teacher-ui .tabs .tab').forEach(btn => {
+    btn.classList.remove('active');
+  });
+
+  if (t === 'take') document.querySelector('#teacher-ui .tabs .tab:nth-child(1)').classList.add('active');
+  if (t === 'history') document.querySelector('#teacher-ui .tabs .tab:nth-child(2)').classList.add('active');
+  if (t === 'enroll') document.querySelector('#teacher-ui .tabs .tab:nth-child(3)').classList.add('active');
 }
 
 async function loadDashboard() {
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('main-app').style.display = 'flex';
+
   const role = currentRole;
-  
+
   document.getElementById('admin-ui').classList.toggle('hidden', role !== 'admin');
   document.getElementById('teacher-ui').classList.toggle('hidden', role !== 'teacher');
   document.getElementById('student-ui').classList.toggle('hidden', role !== 'student');
-  
+
   try {
     if (role === 'admin') {
       const stats = await API.admin.getStats();
+
       document.getElementById('admin-stats-row').innerHTML = `
         <div class="stat-card"><div class="stat-num purple">${stats.total_classes}</div><div class="stat-label">Classes</div></div>
         <div class="stat-card"><div class="stat-num green">${stats.total_approved_teachers}</div><div class="stat-label">Teachers</div></div>
         <div class="stat-card"><div class="stat-num warn">${stats.total_students}</div><div class="stat-label">Students</div></div>
       `;
+
       const pending = await API.admin.getPendingTeachers();
-      document.getElementById('admin-pending-list').innerHTML = pending.map(t => `
+      document.getElementById('admin-pending-list').innerHTML = pending.length ? pending.map(t => `
         <div class="result-card">
-          <div class="result-info"><b>${t.name}</b> (${t.email})</div>
-          <button onclick="API.admin.approveTeacher('${t.id}').then(loadDashboard)" class="btn-primary" style="padding:0.4rem;font-size:0.8rem">Approve</button>
+          <div class="result-info">
+            <div style="font-weight:700;font-size:1rem">${t.name}</div>
+            <div class="result-meta">${t.email}</div>
+            <div class="result-meta">Subject: ${t.subject || 'N/A'}</div>
+            <div class="result-meta">Class: ${t.classes?.name || 'N/A'}</div>
+          </div>
+          <div style="display:flex;gap:0.5rem">
+            <button onclick="approveTeacher('${t.id}')" class="btn-primary" style="padding:0.5rem 1rem;font-size:0.8rem">Approve</button>
+            <button onclick="removeTeacher('${t.id}')" style="padding:0.5rem 1rem;border:none;border-radius:8px;background:#ff5c5c;color:white;cursor:pointer;">Remove</button>
+          </div>
         </div>
-      `).join('');
-      
+      `).join('') : `<div style="color:var(--muted);padding:1rem">No pending approvals</div>`;
+
+      const teachers = await API.admin.getAllTeachers();
+      const approvedTeachers = teachers.filter(t => t.status === 'approved');
+
+      document.getElementById('admin-manage-list').innerHTML = approvedTeachers.length ? approvedTeachers.map(t => `
+        <div class="result-card">
+          <div class="result-info">
+            <div style="font-weight:700;font-size:1rem">${t.name}</div>
+            <div class="result-meta">${t.email}</div>
+            <div class="result-meta">Subject: ${t.subject || 'N/A'}</div>
+            <div class="result-meta">Class: ${t.classes?.name || 'N/A'}</div>
+          </div>
+          <button onclick="removeTeacher('${t.id}')" style="padding:0.5rem 1rem;border:none;border-radius:8px;background:#ff5c5c;color:white;cursor:pointer;">Remove</button>
+        </div>
+      `).join('') : `<div style="color:var(--muted);padding:1rem">No approved teachers</div>`;
+
       const classes = await API.admin.getClasses();
       document.getElementById('admin-classes-list').innerHTML = classes.map(c => `
-         <div class="result-card">
-           <div class="result-info">${c.name}</div>
-           <button onclick="API.admin.deleteClass(${c.id}).then(loadDashboard).catch(e=>alert(e))" 
-                   style="background:none; border:none; color:var(--danger); cursor:pointer">Delete</button>
-         </div>
+        <div class="result-card">
+          <div class="result-info">${c.name}</div>
+          <button onclick="API.admin.deleteClass(${c.id}).then(loadDashboard).catch(e=>alert(e))" style="background:none;border:none;color:var(--danger);cursor:pointer">Delete</button>
+        </div>
       `).join('');
-      
+
     } else if (role === 'teacher') {
       const prof = await API.teacher.getProfile();
       document.getElementById('teacher-greeting').textContent = 'Welcome, ' + prof.name;
-      
+
       const enr = await API.teacher.getEnrollments();
-      document.getElementById('enrolled-list').innerHTML = enr.map(e => `
+      document.getElementById('enrolled-list').innerHTML = enr.length ? enr.map(e => `
         <div class="result-card">
           <div class="result-info">${e.name} (${e.roll_number})</div>
         </div>
-      `).join('');
-      
+      `).join('') : `<div style="color:var(--muted);padding:1rem">No students enrolled yet</div>`;
+
       const hist = await API.teacher.getSessionHistory();
-      document.getElementById('session-list').innerHTML = hist.map(h => `
-        <div class="session-row">
-          <div><div class="session-info">${h.subject}</div><div class="session-meta">${new Date(h.date).toLocaleDateString()}</div></div>
-          <div class="session-pct">${h.percent_present}%</div>
+      const visibleHist = hist.slice(0, 20);
+      const totalSessions = hist.length;
+
+      const avgAttendance = totalSessions
+        ? Math.round(hist.reduce((sum, h) => sum + (h.percent_present || 0), 0) / totalSessions)
+        : 0;
+
+      const lowSessions = hist.filter(h => (h.percent_present || 0) < 75);
+      window._lowAttendanceSessions = lowSessions;
+
+      document.querySelector('#tab-history .stat-row').innerHTML = `
+        <div class="stat-card">
+          <div class="stat-num purple">${totalSessions}</div>
+          <div class="stat-label">Total Attendance Sessions</div>
         </div>
-      `).join('');
-      
-      navigator.geolocation.getCurrentPosition(p => globalLocation = p.coords, e => console.warn("GPS Denied"));
-      
+        <div class="stat-card">
+          <div class="stat-num green">${avgAttendance}%</div>
+          <div class="stat-label">Average Attendance</div>
+        </div>
+        <div class="stat-card" onclick="showLowAttendanceSessions()" style="cursor:pointer">
+          <div class="stat-num warn">${lowSessions.length}</div>
+          <div class="stat-label">Low Attendance Sessions</div>
+        </div>
+      `;
+
+      document.getElementById('session-list').innerHTML = visibleHist.length ? visibleHist.map(h => `
+        <div class="session-row" style="display:block">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
+            <div>
+              <div class="session-info">${new Date(h.date).toLocaleDateString()}</div>
+              <div class="session-meta">Attendance Session</div>
+            </div>
+
+            <div style="display:flex;gap:1.2rem;align-items:center">
+              <div>
+                <div class="session-meta">Attendance</div>
+                <div class="session-pct">${h.percent_present}%</div>
+              </div>
+
+              <div>
+                <div class="session-meta">Present</div>
+                <div style="color:var(--accent2);font-weight:700">${h.present_count || 0}</div>
+              </div>
+
+              <button onclick='showAbsentStudents(${JSON.stringify(h.absent_students || [])})' style="background:rgba(255,179,71,0.12);color:var(--warn);border:1px solid rgba(255,179,71,0.25);padding:0.45rem 0.8rem;border-radius:8px;cursor:pointer;">
+                View Absent: ${h.absent_count || 0}
+              </button>
+            </div>
+          </div>
+        </div>
+      `).join('') : `<div style="color:var(--muted);padding:1rem">No attendance sessions yet</div>`;
+
+      navigator.geolocation.getCurrentPosition(
+        p => globalLocation = p.coords,
+        e => console.warn("GPS Denied")
+      );
+
     } else if (role === 'student') {
       const prof = await API.student.getProfile();
       document.getElementById('student-greeting').textContent = 'Hi, ' + prof.name;
 
-      // Populate profile tab
       document.getElementById('profile-photo').src = prof.photo_url || '';
       document.getElementById('profile-photo').onerror = function(){ this.style.display='none'; };
       document.getElementById('profile-name').textContent = prof.name;
@@ -579,18 +680,34 @@ async function loadDashboard() {
       const att = await API.student.getOverallAttendance();
       document.getElementById('att-pct-el').textContent = att.overall_percentage + '%';
       document.getElementById('att-alert').style.display = att.below_threshold ? 'flex' : 'none';
+
       const deg = att.overall_percentage / 100 * 360;
-      document.getElementById('att-circle-el').style.background = `conic-gradient(var(--accent2) 0deg ${deg}deg, var(--surface2) ${deg}deg 360deg)`;
+      document.getElementById('att-circle-el').style.background =
+        `conic-gradient(var(--accent2) 0deg ${deg}deg, var(--surface2) ${deg}deg 360deg)`;
 
       const subjs = await API.student.getSubjects();
       document.getElementById('subject-list').innerHTML = subjs.length ? subjs.map(s => `
         <div class="subject-card">
-          <div class="subject-top"><div class="subject-name">${s.subject}</div><div class="subject-pct">${s.percentage}%</div></div>
-          <div class="mini-bar"><div class="mini-bar-fill" style="width:${s.percentage}%;background:var(--accent)"></div></div>
-        </div>
-      `).join('') : '<div style="color:var(--muted);text-align:center;padding:2rem">No subjects enrolled yet</div>';
+          <div class="subject-top">
+            <div>
+              <div class="subject-name">${s.subject}</div>
+              <div class="session-meta">Teacher: ${s.teacher_name || 'N/A'}</div>
+            </div>
+            <div class="subject-pct">${s.percentage}%</div>
+          </div>
 
-      // Session history tab
+          <div class="mini-bar">
+            <div class="mini-bar-fill" style="width:${s.percentage}%;background:var(--accent)"></div>
+          </div>
+
+          <div style="margin-top:0.9rem;color:var(--muted);font-size:0.85rem;line-height:1.8">
+            <div>Present Classes: <span style="color:var(--accent2);font-weight:700">${s.present_count}</span></div>
+            <div>Total Classes: <span style="color:var(--text);font-weight:700">${s.total_sessions}</span></div>
+            <div>Missed Classes: <span style="color:var(--warn);font-weight:700">${s.total_sessions - s.present_count}</span></div>
+          </div>
+        </div>
+      `).join('') : `<div style="color:var(--muted);text-align:center;padding:2rem">No subjects enrolled yet</div>`;
+
       try {
         const sessions = await API.student.getSessionHistory();
         document.getElementById('student-session-list').innerHTML = sessions.length ? sessions.map(s => `
@@ -601,10 +718,15 @@ async function loadDashboard() {
             </div>
             <div class="result-badge ${s.attendance_status === 'present' ? 'present' : 'unknown'}">${s.attendance_status}</div>
           </div>
-        `).join('') : '<div style="color:var(--muted);text-align:center;padding:2rem">No sessions yet</div>';
-      } catch(e) { console.warn('Session history:', e); }
+        `).join('') : `<div style="color:var(--muted);text-align:center;padding:2rem">No sessions yet</div>`;
+      } catch(e) {
+        console.warn('Session history:', e);
+      }
     }
-  } catch(e) { console.error(e); alert("Dashboard load failed: " + e.message); }
+  } catch(e) {
+    console.error(e);
+    alert("Dashboard load failed: " + e.message);
+  }
 }
 
 async function createClass() {
@@ -612,6 +734,50 @@ async function createClass() {
   if(!n) return;
   await API.admin.createClass(n);
   document.getElementById('new-class-name').value = '';
+  loadDashboard();
+}
+
+function showAbsentStudents(absentStudents) {
+  if (!absentStudents || absentStudents.length === 0) {
+    alert("No absent students for this session.");
+    return;
+  }
+
+  const text = absentStudents
+    .map(s => `${s.name} (${s.roll})`)
+    .join("\n");
+
+  alert("Absent students:\n\n" + text);
+}
+
+function showLowAttendanceSessions() {
+  const rows = window._lowAttendanceSessions || [];
+
+  if (!rows.length) {
+    alert("No low attendance sessions.");
+    return;
+  }
+
+  const text = rows
+    .map(s => `${new Date(s.date).toLocaleDateString()} - ${s.percent_present}%`)
+    .join("\n");
+
+  alert("Low attendance sessions:\n\n" + text);
+}
+
+
+async function approveTeacher(id) {
+  await API.admin.approveTeacher(id);
+  loadDashboard();
+}
+
+async function removeTeacher(id) {
+  const ok = confirm("Remove this teacher?");
+  if (!ok) return;
+
+  await API.admin.deleteTeacher(id);
+
+  alert("Teacher removed");
   loadDashboard();
 }
 
@@ -625,13 +791,8 @@ async function enrollStudent() {
   } catch(e) { alert(e.message); }
 }
 
-let teacherSelfieImage = null;
 let classPhotoImage = null;
-let verificationToken = null;
 
-function handleTeacherSelfieUpload(e) {
-  teacherSelfieImage = e.target.files[0];
-}
 
 function handleClassPhotoUpload(e) {
   classPhotoImage = e.target.files[0];
@@ -640,136 +801,158 @@ function handleClassPhotoUpload(e) {
   document.getElementById('preview-img').src = URL.createObjectURL(classPhotoImage);
   document.getElementById('preview-img').classList.remove('hidden');
 
-  if (teacherSelfieImage && classPhotoImage) {
-    document.getElementById('process-btn').disabled = false;
+  if (classPhotoImage) {
+  document.getElementById('process-btn').disabled = false;
   }
 }
 
 async function processPhoto() {
   const btn = document.getElementById('process-btn');
-  btn.disabled = true; btn.textContent = 'Verifying Selfie...';
-  
+  btn.disabled = true;
+  btn.textContent = 'Recognizing Faces...';
+
   try {
-     const check = await API.teacher.checkCanTakeAttendance();
-     if(!check.can_take) { alert("Cannot take attendance: " + check.reason); return; }
-     
-     // 1. Verify Selfie first
-     const fdSelfie = new FormData();
-     if (!teacherSelfieImage) {
-        alert("Please upload teacher selfie first.");
-        return;
-     }
+    const check = await API.teacher.checkCanTakeAttendance();
 
-     fdSelfie.append('photo', teacherSelfieImage);
+    if (!check.can_take) {
+      alert("Cannot take attendance: " + check.reason);
+      return;
+    }
 
-     if(globalLocation) {
-        fdSelfie.append('lat', globalLocation.latitude);
-        fdSelfie.append('lng', globalLocation.longitude);
-     }
-     
-     const verifyRes = await API.teacher.verifySelfie(fdSelfie);
-     verificationToken = verifyRes.verification_token;
-     
-     btn.textContent = 'Extracting Faces...';
-     document.getElementById('processing-area').classList.remove('hidden');
-     
-     // 2. Recognize Class Photo
-     const fdClass = new FormData();
-     if (!classPhotoImage) {
+    btn.textContent = 'Extracting Faces...';
+    document.getElementById('processing-area').classList.remove('hidden');
+
+    if (!classPhotoImage) {
       alert("Please upload class photo first.");
       return;
-     }
+    }
 
-     fdClass.append('photo', classPhotoImage);
-     fdClass.append('verification_token', verificationToken);
-     
-     const attRes = await API.teacher.recognizeAttendance(fdClass);
-     
-     document.getElementById('r-present').textContent = attRes.present_count;
-     document.getElementById('r-absent').textContent = attRes.absent_count;
-     document.getElementById('r-total').textContent = attRes.total_enrolled;
-     
-     window._currentRecognition = attRes.present;
-     document.getElementById('results-area').classList.remove('hidden');
-     const resultList = document.getElementById('result-list');
+    const fdClass = new FormData();
+    fdClass.append('photo', classPhotoImage);
 
-     resultList.innerHTML = `
-        <div style="color:var(--muted);font-size:0.85rem;margin-bottom:0.75rem">
-          Detected faces: ${attRes.detected_faces || 0} |
-          Ignored teacher faces: ${attRes.ignored_teacher_faces || 0} |
-          Student candidate faces: ${attRes.student_candidate_faces || 0} |
-          Unknown faces: ${attRes.unknown_count || 0}
-        </div>
+    const attRes = await API.teacher.recognizeAttendance(fdClass);
+
+    document.getElementById('r-present').textContent = attRes.present_count;
+    document.getElementById('r-absent').textContent = attRes.absent_count;
+    document.getElementById('r-total').textContent = attRes.total_enrolled;
+
+    window._currentRecognition = attRes.present || [];
+
+    document.getElementById('results-area').classList.remove('hidden');
+
+    const resultList = document.getElementById('result-list');
+
+    const recognizedStudentFaces = attRes.present_count || 0;
+    const unknownFaces = attRes.unknown_count || 0;
+
+    resultList.innerHTML = `
+      <div style="color:var(--muted);font-size:0.85rem;margin-bottom:0.75rem">
+        Detected faces: ${attRes.detected_faces || 0} |
+        Teacher faces: ${attRes.ignored_teacher_faces || 0} |
+        Recognized students: ${recognizedStudentFaces} |
+        Unknown faces: ${unknownFaces}
+      </div>
     `;
 
-      if (attRes.present && attRes.present.length > 0) {
-        resultList.innerHTML += attRes.present.map(p => `
-          <div class="result-card">
-            <div class="result-avatar present">${p.name.charAt(0).toUpperCase()}</div>
-            <div class="result-info">
-              <div class="result-name">${p.name}</div>
-              <div class="result-meta">
-                Roll: ${p.roll} |
-                Confidence: ${Math.round((p.confidence || 0) * 100)}% |
-                Distance: ${p.distance} |
-                Margin: ${p.margin}
-              </div>
+    if (attRes.present && attRes.present.length > 0) {
+      resultList.innerHTML += `
+        <div style="margin:1rem 0 0.5rem;font-weight:700;color:var(--accent2)">
+          Present Students
+        </div>
+      `;
+
+      resultList.innerHTML += attRes.present.map(p => `
+        <div class="result-card">
+          <div class="result-info">
+            <div class="result-name">${p.name}</div>
+            <div class="result-meta">
+              Roll: ${p.roll}
             </div>
-            <div class="result-badge present">Present</div>
           </div>
-        `).join('');
-      } else {
-        resultList.innerHTML += `
-          <div style="color:var(--muted);padding:1rem;text-align:center">
-            No students confidently recognized.
-          </div>
-        `;
-      }
 
-      if (attRes.unknown && attRes.unknown.length > 0) {
-        resultList.innerHTML += `
-          <div style="margin:1rem 0 0.5rem;font-weight:700;color:var(--warn)">
-            Unknown / Low confidence faces
-          </div>
-        `;
+          <div class="result-badge present">Present</div>
+        </div>
+      `).join('');
+    } else {
+      resultList.innerHTML += `
+        <div style="color:var(--muted);padding:1rem;text-align:center">
+          No students confidently recognized.
+        </div>
+      `;
+    }
 
-        resultList.innerHTML += attRes.unknown.map(u => `
-          <div class="result-card">
-            <div class="result-avatar unknown">?</div>
-            <div class="result-info">
-              <div class="result-name">Unknown face</div>
-              <div class="result-meta">
-                Closest roll: ${u.best_candidate || 'N/A'} |
-                Confidence: ${Math.round((u.confidence || 0) * 100)}% |
-                Distance: ${u.distance} |
-                Margin: ${u.margin}
-              </div>
+    if (attRes.absent && attRes.absent.length > 0) {
+      resultList.innerHTML += `
+        <div style="margin:1rem 0 0.5rem;font-weight:700;color:var(--danger)">
+          Absent Students
+        </div>
+      `;
+
+      resultList.innerHTML += attRes.absent.map(a => `
+        <div class="result-card">
+          <div class="result-info">
+            <div class="result-name">${a.name}</div>
+            <div class="result-meta">
+              Roll: ${a.roll}
             </div>
-            <div class="result-badge unknown">Unknown</div>
           </div>
-        `).join('');
-      }
 
-     
-  } catch(e) { alert(e.message); } finally {
-     btn.textContent = 'Run Face Recognition'; btn.disabled = false;
-     document.getElementById('processing-area').classList.add('hidden');
+          <div
+            class="result-badge"
+            style="background:rgba(255,92,92,0.12);color:var(--danger)"
+          >
+            Absent
+          </div>
+        </div>
+      `).join('');
+    }
+
+    if (attRes.unknown && attRes.unknown.length > 0) {
+      resultList.innerHTML += `
+        <div style="margin:1rem 0 0.5rem;font-weight:700;color:var(--warn)">
+          Unknown / Low confidence faces
+        </div>
+      `;
+
+      resultList.innerHTML += attRes.unknown.map(u => `
+        <div class="result-card">
+          <div class="result-info">
+            <div class="result-name">Unknown face</div>
+            <div class="result-meta">
+              Closest roll: ${u.best_candidate || 'N/A'} |
+              Confidence: ${Math.round((u.confidence || 0) * 100)}%
+            </div>
+          </div>
+
+          <div class="result-badge unknown">Unknown</div>
+        </div>
+      `).join('');
+    }
+
+  } catch (e) {
+    alert(e.message);
+  } finally {
+    btn.textContent = 'Run Face Recognition';
+    btn.disabled = false;
+    document.getElementById('processing-area').classList.add('hidden');
   }
 }
-
 async function saveSession() {
-   try {
-     const sessData = {
-        subject: document.getElementById('enroll-subject') ? document.getElementById('enroll-subject').value : "General",
-        class_id: 1,
-        date: new Date().toISOString().split('T')[0],
-        status: "saved",
-        present_rolls: window._currentRecognition ? window._currentRecognition.map(p => p.roll) : []
-     };
-     await API.teacher.saveSession(sessData);
-     alert("Saved successfully");
-     loadDashboard();
-   } catch(e) { alert(e.message); }
+  try {
+    const sessData = {
+      subject: "AUTO_FROM_BACKEND",
+      class_id: 0,
+      date: new Date().toISOString().split('T')[0],
+      status: "saved",
+      present_rolls: window._currentRecognition ? window._currentRecognition.map(p => p.roll) : []
+    };
+
+    await API.teacher.saveSession(sessData);
+    alert("Saved successfully");
+    loadDashboard();
+  } catch(e) {
+    alert(e.message);
+  }
 }
 
 function switchStudentTab(t) {
