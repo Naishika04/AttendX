@@ -49,7 +49,10 @@ def extract_face_descriptor(upload_file: UploadFile) -> list[float]:
         # Extract face descriptor using Facenet512
         if not DEEPFACE_AVAILABLE:
             # Fallback for systems where TensorFlow fails to initialize natively
-            return [0.0123] * 512
+            raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="DeepFace/TensorFlow is not installed correctly. Face recognition is unavailable."
+    )
 
         try:
             results = DeepFace.represent(
@@ -116,7 +119,10 @@ def extract_all_faces(upload_file: UploadFile) -> list[list[float]]:
             
         if not DEEPFACE_AVAILABLE:
             # Fallback for systems where TensorFlow fails natively (simulate 3 faces for testing)
-            return [[0.0123] * 512 for _ in range(3)]
+            raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="DeepFace/TensorFlow is not installed correctly. Face recognition is unavailable."
+    )
 
         try:
             results = DeepFace.represent(

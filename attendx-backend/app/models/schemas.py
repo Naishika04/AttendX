@@ -51,3 +51,26 @@ class SessionCreate(BaseModel):
     status: str
     reason: Optional[str] = None
     present_rolls: List[str]
+    
+class RecognizedStudent(BaseModel):
+    name: str
+    roll: str
+    distance: float
+    confidence: float
+
+class UnknownFace(BaseModel):
+    distance: float
+    confidence: float
+
+class RecognitionResponse(BaseModel):
+    present_count: int
+    absent_count: int
+    unknown_count: int
+    detected_faces: int
+    total_enrolled: int
+    percent_present: float
+    flagged: bool
+    present: List[RecognizedStudent]
+    absent: List[dict]
+    unknown: List[UnknownFace]
+

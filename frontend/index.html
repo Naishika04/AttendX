@@ -279,11 +279,18 @@
         </div>
 
         <div id="tab-take">
+          <div class="upload-zone" style="margin-bottom:1rem">
+            <input type="file" accept="image/*" onchange="handleTeacherSelfieUpload(event)" />
+            <div class="upload-icon">🤳</div>
+            <div class="upload-title">Upload teacher selfie</div>
+            <div class="upload-sub">Used only to verify teacher identity</div>
+          </div>
+
           <div class="upload-zone">
-            <input type="file" accept="image/*" onchange="handleUpload(event)" />
+            <input type="file" accept="image/*" onchange="handleClassPhotoUpload(event)" />
             <div class="upload-icon">📷</div>
             <div class="upload-title">Upload class photo</div>
-            <div class="upload-sub">Tap to select — JPG, PNG supported</div>
+            <div class="upload-sub">Photo containing students for attendance</div>
           </div>
           <img id="preview-img" class="preview-img hidden" src="" alt="preview" />
           <div id="processing-area" class="hidden">
@@ -618,15 +625,24 @@ async function enrollStudent() {
   } catch(e) { alert(e.message); }
 }
 
-let uploadedImage = null;
+let teacherSelfieImage = null;
+let classPhotoImage = null;
 let verificationToken = null;
 
-function handleUpload(e) {
-  uploadedImage = e.target.files[0];
-  if(!uploadedImage) return;
-  document.getElementById('preview-img').src = URL.createObjectURL(uploadedImage);
+function handleTeacherSelfieUpload(e) {
+  teacherSelfieImage = e.target.files[0];
+}
+
+function handleClassPhotoUpload(e) {
+  classPhotoImage = e.target.files[0];
+  if (!classPhotoImage) return;
+
+  document.getElementById('preview-img').src = URL.createObjectURL(classPhotoImage);
   document.getElementById('preview-img').classList.remove('hidden');
-  document.getElementById('process-btn').disabled = false;
+
+  if (teacherSelfieImage && classPhotoImage) {
+    document.getElementById('process-btn').disabled = false;
+  }
 }
 
 async function processPhoto() {
@@ -639,7 +655,13 @@ async function processPhoto() {
      
      // 1. Verify Selfie first
      const fdSelfie = new FormData();
-     fdSelfie.append('photo', uploadedImage); // In reality, you'd have a separate selfie upload. Assuming this photo IS the selfie for brevity or we just use it to test.
+     if (!teacherSelfieImage) {
+        alert("Please upload teacher selfie first.");
+        return;
+     }
+
+     fdSelfie.append('photo', teacherSelfieImage);
+
      if(globalLocation) {
         fdSelfie.append('lat', globalLocation.latitude);
         fdSelfie.append('lng', globalLocation.longitude);
@@ -653,7 +675,12 @@ async function processPhoto() {
      
      // 2. Recognize Class Photo
      const fdClass = new FormData();
-     fdClass.append('photo', uploadedImage);
+     if (!classPhotoImage) {
+      alert("Please upload class photo first.");
+      return;
+     }
+
+     fdClass.append('photo', classPhotoImage);
      fdClass.append('verification_token', verificationToken);
      
      const attRes = await API.teacher.recognizeAttendance(fdClass);
@@ -664,6 +691,65 @@ async function processPhoto() {
      
      window._currentRecognition = attRes.present;
      document.getElementById('results-area').classList.remove('hidden');
+     const resultList = document.getElementById('result-list');
+
+     resultList.innerHTML = `
+        <div style="color:var(--muted);font-size:0.85rem;margin-bottom:0.75rem">
+          Detected faces: ${attRes.detected_faces || 0} |
+          Ignored teacher faces: ${attRes.ignored_teacher_faces || 0} |
+          Student candidate faces: ${attRes.student_candidate_faces || 0} |
+          Unknown faces: ${attRes.unknown_count || 0}
+        </div>
+    `;
+
+      if (attRes.present && attRes.present.length > 0) {
+        resultList.innerHTML += attRes.present.map(p => `
+          <div class="result-card">
+            <div class="result-avatar present">${p.name.charAt(0).toUpperCase()}</div>
+            <div class="result-info">
+              <div class="result-name">${p.name}</div>
+              <div class="result-meta">
+                Roll: ${p.roll} |
+                Confidence: ${Math.round((p.confidence || 0) * 100)}% |
+                Distance: ${p.distance} |
+                Margin: ${p.margin}
+              </div>
+            </div>
+            <div class="result-badge present">Present</div>
+          </div>
+        `).join('');
+      } else {
+        resultList.innerHTML += `
+          <div style="color:var(--muted);padding:1rem;text-align:center">
+            No students confidently recognized.
+          </div>
+        `;
+      }
+
+      if (attRes.unknown && attRes.unknown.length > 0) {
+        resultList.innerHTML += `
+          <div style="margin:1rem 0 0.5rem;font-weight:700;color:var(--warn)">
+            Unknown / Low confidence faces
+          </div>
+        `;
+
+        resultList.innerHTML += attRes.unknown.map(u => `
+          <div class="result-card">
+            <div class="result-avatar unknown">?</div>
+            <div class="result-info">
+              <div class="result-name">Unknown face</div>
+              <div class="result-meta">
+                Closest roll: ${u.best_candidate || 'N/A'} |
+                Confidence: ${Math.round((u.confidence || 0) * 100)}% |
+                Distance: ${u.distance} |
+                Margin: ${u.margin}
+              </div>
+            </div>
+            <div class="result-badge unknown">Unknown</div>
+          </div>
+        `).join('');
+      }
+
      
   } catch(e) { alert(e.message); } finally {
      btn.textContent = 'Run Face Recognition'; btn.disabled = false;

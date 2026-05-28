@@ -7,6 +7,8 @@ from app.auth import get_teacher_user, create_access_token, decode_access_token
 from app.models.schemas import EnrollmentCreate, SessionCreate
 from app.services.face_service import extract_face_descriptor, extract_all_faces, calculate_haversine, calculate_cosine_distance
 
+FACE_MATCH_THRESHOLD = 0.32
+TEACHER_FACE_THRESHOLD = 0.35
 router = APIRouter(prefix="/teacher", tags=["Teacher Dashboard"])
 
 @router.get("/profile")
@@ -135,14 +137,17 @@ async def verify_selfie(
     selfie_desc = extract_face_descriptor(photo)
     distance = calculate_cosine_distance(selfie_desc, stored_desc)
     
-    if distance > 0.5:
-        raise HTTPException(status_code=401, detail="Face not recognized.")
+    if distance > FACE_MATCH_THRESHOLD:
+        raise HTTPException(
+            status_code=401,
+            detail=f"Teacher face not recognized. Distance={round(float(distance), 4)}"
+        )
+
         
     # generate a short-lived token specifically for completing the recognize flow
     verification_token = create_access_token(user_id=teacher["user_id"], role="teacher_verified")
     
     return {"success": True, "message": "Verified successfully", "verification_token": verification_token}
-
 
 @router.post("/attendance/recognize")
 async def recognize_attendance(
@@ -153,79 +158,167 @@ async def recognize_attendance(
     payload = decode_access_token(verification_token)
     if not payload or payload.get("role") != "teacher_verified" or payload.get("user_id") != teacher["user_id"]:
         raise HTTPException(status_code=403, detail="Invalid or expired verification token")
-        
+
     db = get_supabase()
-    
-    enr_res = db.table("enrollments").select("student_roll, students(name, face_descriptor)").eq("teacher_id", teacher["user_id"]).execute()
-    
+
+    teacher_res = db.table("teachers") \
+        .select("face_descriptor") \
+        .eq("id", teacher["user_id"]) \
+        .execute()
+
+    teacher_descriptor = None
+    if teacher_res.data:
+        teacher_descriptor = teacher_res.data[0].get("face_descriptor")
+
+    enr_res = db.table("enrollments") \
+        .select("student_roll") \
+        .eq("teacher_id", teacher["user_id"]) \
+        .execute()
+
+    enrolled_rolls = [row["student_roll"] for row in enr_res.data]
+
+    if not enrolled_rolls:
+        raise HTTPException(
+            status_code=400,
+            detail="No students enrolled for this teacher. Enroll students first."
+        )
+
+    students_res = db.table("students") \
+        .select("name, roll_number, face_descriptor") \
+        .in_("roll_number", enrolled_rolls) \
+        .execute()
+
     enrolled_students = []
-    for enr in enr_res.data:
-        s = enr.get("students")
-        if s and s.get("face_descriptor"):
+    missing_descriptor_rolls = []
+
+    for s in students_res.data:
+        if s.get("face_descriptor"):
             enrolled_students.append({
-                "roll": enr["student_roll"],
+                "roll": s["roll_number"],
                 "name": s["name"],
                 "descriptor": s["face_descriptor"]
             })
-            
+        else:
+            missing_descriptor_rolls.append(s["roll_number"])
+
     if not enrolled_students:
-        raise HTTPException(status_code=400, detail="No enrolled students with face descriptors.")
-        
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": "Students are enrolled, but none have face descriptors.",
+                "enrolled_rolls": enrolled_rolls,
+                "missing_descriptor_rolls": missing_descriptor_rolls
+            }
+        )
+
     photo_bytes = await photo.read()
     file_ext = photo.filename.split(".")[-1] if photo.filename and "." in photo.filename else "jpg"
     file_path = f"sessions/{uuid.uuid4()}.{file_ext}"
-    
+
     db.storage.from_("teacher-photos").upload(
         file_path,
         photo_bytes,
         {"content-type": photo.content_type}
     )
     photo.file.seek(0)
-    
+
     detected_faces = extract_all_faces(photo)
     if not detected_faces:
-         raise HTTPException(status_code=400, detail="No faces detected in the class photo.")
-         
+        raise HTTPException(status_code=400, detail="No faces detected in the class photo.")
+
+    student_candidate_faces = detected_faces[:]
+    ignored_teacher_faces = 0
+    teacher_face_distance = None
+
+    if teacher_descriptor and detected_faces:
+        teacher_distances = []
+
+        for idx, detected_desc in enumerate(detected_faces):
+            dist = calculate_cosine_distance(detected_desc, teacher_descriptor)
+            teacher_distances.append((dist, idx))
+
+        teacher_distances.sort(key=lambda x: x[0])
+
+        best_teacher_dist, teacher_face_index = teacher_distances[0]
+        teacher_face_distance = round(float(best_teacher_dist), 4)
+
+        print("TEACHER FACE DISTANCES:", teacher_distances)
+
+        # Remove only ONE teacher face, the closest one
+        if best_teacher_dist <= TEACHER_FACE_THRESHOLD:
+            ignored_teacher_faces = 1
+            student_candidate_faces = [
+                face for idx, face in enumerate(detected_faces)
+                if idx != teacher_face_index
+            ]
+
     present_list = []
+    unknown_faces = []
     matched_rolls = set()
-    
-    for detected_desc in detected_faces:
-        best_match = None
-        best_dist = 1.0
-        
+
+    for detected_desc in student_candidate_faces:
+        candidates = []
+
         for student in enrolled_students:
             dist = calculate_cosine_distance(detected_desc, student["descriptor"])
-            if dist < best_dist:
-                best_dist = dist
-                best_match = student
-                
-        if best_dist < 0.5 and best_match and best_match["roll"] not in matched_rolls:
+            candidates.append((dist, student))
+
+        candidates.sort(key=lambda x: x[0])
+
+        best_dist, best_match = candidates[0]
+        second_best_dist = candidates[1][0] if len(candidates) > 1 else 1.0
+
+        margin = second_best_dist - best_dist
+        confidence = round(float(1 - best_dist), 4)
+
+        is_safe_match = (
+            best_dist <= FACE_MATCH_THRESHOLD
+            and margin >= 0.08
+            and best_match["roll"] not in matched_rolls
+        )
+
+        if is_safe_match:
             matched_rolls.add(best_match["roll"])
             present_list.append({
                 "name": best_match["name"],
                 "roll": best_match["roll"],
-                "distance": float(best_dist)
+                "distance": round(float(best_dist), 4),
+                "margin": round(float(margin), 4),
+                "confidence": confidence
             })
-            
+        else:
+            unknown_faces.append({
+                "best_candidate": best_match["roll"],
+                "distance": round(float(best_dist), 4),
+                "margin": round(float(margin), 4),
+                "confidence": confidence
+            })
+
     absent_list = [s for s in enrolled_students if s["roll"] not in matched_rolls]
-    
+
     total = len(enrolled_students)
     present_count = len(present_list)
     pct = (present_count / total * 100) if total > 0 else 0
-    
+
     sett = db.table("settings").select("min_students_pct").limit(1).execute()
     min_pct = sett.data[0].get("min_students_pct", 30) if sett.data else 30
-    
+
     flagged = pct < min_pct
-    
+
     return {
         "present_count": present_count,
         "absent_count": len(absent_list),
+        "unknown_count": len(unknown_faces),
+        "detected_faces": len(detected_faces),
+        "student_candidate_faces": len(student_candidate_faces),
+        "ignored_teacher_faces": ignored_teacher_faces,
         "total_enrolled": total,
         "percent_present": round(pct, 2),
         "flagged": flagged,
         "present": present_list,
-        "absent": [{"name": s["name"], "roll": s["roll"]} for s in absent_list]
+        "absent": [{"name": s["name"], "roll": s["roll"]} for s in absent_list],
+        "unknown": unknown_faces,
+        "missing_descriptor_rolls": missing_descriptor_rolls
     }
 
 @router.post("/sessions")
