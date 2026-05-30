@@ -1,109 +1,417 @@
-# AttendX
+AttendX
 
-AttendX is a modern, web-based Student Attendance Tracking application via Facial Recognition. It provides a comprehensive solution for managing attendance with distinct interfaces for Admins, Teachers, and Students. The platform integrates a FastAPI backend for handling logic and facial recognition APIs, a lightweight Vanilla HTML/JS frontend, and a Supabase PostgreSQL database for robust data management.
+AttendX is a web-based attendance management system that uses facial recognition technology to automate classroom attendance. The platform provides dedicated dashboards for Administrators, Teachers, and Students, enabling institutions to manage attendance records efficiently while reducing the effort and errors associated with manual attendance tracking.
 
-## Features
+The application is built using FastAPI, Supabase PostgreSQL, Supabase Storage, and a lightweight frontend developed with HTML, CSS, and JavaScript.
 
-*   **Role-Based Access Control:** Separate login and dashboards for **Admin**, **Teacher**, and **Student**.
-*   **Facial Recognition Attendance:** Students upload photo data, allowing the system to use facial recognition for automated attendance.
-*   **Student Registration:** Students can register with alphanumeric roll numbers and upload their profile details + photos.
-*   **Teacher Dashboard:** Teachers can observe attendance records and manage classes.
-*   **Admin Dashboard:** Comprehensive control over user accounts and system configuration.
-*   **Secure Authentication:** Secure logins and API interactions utilizing robust session tokens & JWT validation.
+---
 
-## Tech Stack
+Overview
 
-*   **Frontend:** Vanilla Web (HTML, CSS, JavaScript)
-*   **Backend:** Python, FastAPI, Uvicorn
-*   **Database:** Supabase (PostgreSQL), with RLS (Row Level Security) and Supabase Auth.
-*   **Facial Recognition:** Python `face_recognition` models via `face_service.py`
+Traditional attendance systems require teachers to manually mark attendance, which can be time-consuming and prone to errors. AttendX streamlines this process by allowing students to register their facial data and enabling teachers to automatically identify enrolled students from classroom photographs.
 
-## Project Structure
+The system maintains attendance records, tracks attendance percentages, and provides visibility into attendance performance through role-specific dashboards.
 
-```
+---
+
+Features
+
+Administrator Features
+
+Administrators have complete control over system configuration and user management.
+
+Capabilities
+
+* Create and manage classes
+* Approve teacher registrations
+* Remove teacher accounts
+* Monitor platform statistics
+* Configure attendance settings
+* Manage holidays and attendance restrictions
+
+---
+
+Teacher Features
+
+Teachers can manage student enrollment and attendance activities.
+
+Capabilities
+
+* Register and maintain teacher profiles
+* Enroll students using roll numbers
+* Conduct attendance sessions using classroom photographs
+* Review attendance history
+* View present and absent students
+* Track attendance percentages
+* Monitor class attendance performance
+
+---
+
+Student Features
+
+Students can track their attendance information through a dedicated dashboard.
+
+Capabilities
+
+* Register with profile information and facial image
+* View overall attendance percentage
+* View subject-wise attendance records
+* Review attendance history
+* Monitor attendance performance across classes
+
+---
+
+Facial Recognition Attendance
+
+AttendX uses facial recognition to identify enrolled students and automate attendance marking.
+
+Student Registration
+
+When a student registers:
+
+1. A facial image is uploaded.
+2. A facial descriptor is generated from the image.
+3. The descriptor is stored in the database.
+4. The original image is stored securely in Supabase Storage.
+
+The facial descriptor serves as the student's biometric identifier during attendance recognition.
+
+---
+
+Teacher Registration
+
+Teachers also register with a facial image.
+
+Teacher facial descriptors are stored separately and are later used to ensure that teachers are not mistakenly identified as students during attendance recognition.
+
+---
+
+Attendance Recognition Workflow
+
+When a teacher conducts attendance:
+
+1. A classroom photograph is uploaded.
+2. Faces are detected from the image.
+3. The teacher face is excluded from recognition.
+4. Remaining faces are compared against enrolled student facial descriptors.
+5. Matching students are identified.
+6. Attendance results are generated.
+
+Students are classified into three categories:
+
+Present Students
+
+Students successfully matched to enrolled facial descriptors.
+
+Absent Students
+
+Enrolled students who were not identified in the classroom photograph.
+
+Unknown Faces
+
+Faces detected in the image that could not be confidently matched to any enrolled student.
+
+---
+
+Attendance Management
+
+Each attendance run generates an attendance session.
+
+Teachers can review:
+
+* Attendance percentage
+* Present count
+* Absent count
+* Session history
+* Absent student details
+
+The system maintains historical attendance records for future review and reporting.
+
+---
+
+Attendance Analytics
+
+AttendX automatically calculates attendance statistics to help users understand attendance trends.
+
+Teacher Dashboard Metrics
+
+* Total attendance sessions
+* Session attendance percentage
+* Present students
+* Absent students
+* Low attendance sessions
+
+Student Dashboard Metrics
+
+* Overall attendance percentage
+* Subject-wise attendance percentage
+* Total attended sessions
+* Missed sessions
+* Attendance history
+
+---
+
+False Positive Prevention
+
+To improve recognition accuracy, AttendX implements several safeguards:
+
+* Teacher face exclusion
+* Facial similarity threshold validation
+* Confidence-based matching
+* Unknown face classification
+* Duplicate attendance prevention
+
+These measures help reduce incorrect attendance marking.
+
+---
+
+Technology Stack
+
+Frontend
+
+* HTML5
+* CSS3
+* JavaScript
+
+Backend
+
+* Python
+* FastAPI
+* Uvicorn
+
+Database
+
+* Supabase PostgreSQL
+
+Storage
+
+* Supabase Storage
+
+Authentication
+
+* JWT Authentication
+
+Facial Recognition
+
+* Python-based facial recognition services
+* Descriptor-based facial matching
+
+---
+
+System Architecture
+
+Student Registration
+        │
+        ▼
+Face Descriptor Extraction
+        │
+        ▼
+Database Storage
+        │
+        ▼
+Teacher Uploads Classroom Photo
+        │
+        ▼
+Face Detection
+        │
+        ▼
+Teacher Face Removal
+        │
+        ▼
+Student Recognition
+        │
+        ▼
+Attendance Classification
+        │
+        ▼
+Attendance Session Creation
+        │
+        ▼
+Dashboard Reporting
+
+---
+
+Project Structure
+
 AttendX/
-├── attendx-backend/        # FastAPI application (Python)
-│   ├── app/                # Application routes, models, auth, and database modules
-│   │   ├── routes/         # Endpoint definitions (admin, auth, student, teacher)
-│   │   ├── services/       # Core business logic (e.g., face_service.py)
-│   │   └── models/         # Pydantic schemas and metadata
-│   ├── main.py             # FastAPI entry point
-│   ├── requirements.txt    # Python dependencies
-│   └── .env                # Backend environment variables
-├── frontend/               # Standard web frontend (HTML/JS/CSS)
-│   ├── index.html          # Main application entry point
-│   └── api.js              # Fetch handlers and CORS configuration
-└── supabase/               # SQL scripts for DB initialization & RLS policies
-    ├── phase1_setup.sql    # Core tables schemas
-    └── phase9_rls.sql      # Database security policies
-```
+├── attendx-backend/
+│   ├── app/
+│   │   ├── routes/
+│   │   │   ├── admin_routes.py
+│   │   │   ├── auth_routes.py
+│   │   │   ├── teacher_routes.py
+│   │   │   └── student_routes.py
+│   │   ├── services/
+│   │   │   └── face_service.py
+│   │   ├── models/
+│   │   ├── auth.py
+│   │   └── database.py
+│   ├── main.py
+│   ├── requirements.txt
+│   └── .env
+│
+├── frontend/
+│   ├── index.html
+│   └── api.js
+│
+└── supabase/
+    ├── phase1_setup.sql
+    └── phase9_rls.sql
 
-## Setup Instructions
+---
 
-### 1. Database Setup (Supabase)
+Database Overview
 
-1. Create a new project in [Supabase](https://supabase.com).
-2. Go to the SQL Editor in your Supabase dashboard and run the migrations found in the `supabase/` folder:
-    * Run `supabase/phase1_setup.sql` to initialize tables.
-    * Run `supabase/phase9_rls.sql` to configure Row Level Security.
-3. Grab your `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from the Project Settings -> API.
+Core Tables
 
-### 2. Backend Setup
+* admins
+* teachers
+* students
+* classes
+* enrollments
+* attendance
+* sessions
+* holidays
+* settings
 
-The backend requires Python 3.9+.
+Storage Buckets
 
-1. Navigate to the backend directory:
-   ```bash
-   cd attendx-backend
-   ```
-2. Create and activate a virtual environment (optional but recommended):
-   ```bash
-   python -m venv venv
-   # On Windows:
-   venv\Scripts\activate
-   # On macOS/Linux:
-   source venv/bin/activate
-   ```
-3. Install the required dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-4. Create a `.env` file in the `attendx-backend` directory and add your Supabase credentials:
-   ```env
-   SUPABASE_URL="yoursupabaseurl"
-   SUPABASE_SERVICE_ROLE_KEY="yourservicekey"
-   ```
-5. Start the FastAPI server:
-   ```bash
-   python -m uvicorn main:app --reload --port 8000
-   ```
+* student-photos
+* teacher-photos
 
-### 3. Frontend Setup
+---
 
-The frontend operates as a static site and just requires a local web server to prevent CORS issues.
+Security Features
 
-1. Navigate to the frontend directory:
-   ```bash
-   cd frontend
-   ```
-2. Start a local server:
-   ```bash
-   # Using npx (Node.js)
-   npx serve .
-   
-   # OR using Python
-   python -m http.server 3000
-   ```
-3. Open your browser and navigate to `http://localhost:3000`.
+* JWT-based authentication
+* Role-based authorization
+* Protected API endpoints
+* Teacher approval workflow
+* Teacher face exclusion
+* Attendance validation checks
+* Supabase Row-Level Security support
 
-## Contribution
+---
 
-This project is actively maintained and collaboratively developed. To contribute:
-1. Clone the repository.
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`).
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`).
-4. Push to the branch (`git push origin feature/AmazingFeature`).
+Setup Instructions
+
+Database Setup
+
+1. Create a Supabase project.
+2. Open the SQL Editor.
+3. Execute:
+
+supabase/phase1_setup.sql
+supabase/phase9_rls.sql
+
+4. Create storage buckets:
+
+student-photos
+teacher-photos
+
+5. Obtain:
+
+SUPABASE_URL
+SUPABASE_SERVICE_ROLE_KEY
+
+---
+
+Backend Setup
+
+Navigate to backend directory:
+
+cd attendx-backend
+
+Create virtual environment:
+
+python -m venv venv
+
+Activate environment:
+
+Windows
+
+venv\Scripts\activate
+
+macOS/Linux
+
+source venv/bin/activate
+
+Install dependencies:
+
+pip install -r requirements.txt
+
+Create ".env":
+
+SUPABASE_URL=your_supabase_url
+SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
+
+Start backend:
+
+python -m uvicorn main:app --reload --port 8000
+
+---
+
+Frontend Setup
+
+Navigate to frontend directory:
+
+cd frontend
+
+Run a local server:
+
+npx serve .
+
+or
+
+python -m http.server 3000
+
+Open:
+
+http://localhost:3000
+
+---
+
+Current Limitations
+
+* Recognition quality depends on image quality.
+* Poor lighting may affect recognition accuracy.
+* Extreme face angles may reduce matching confidence.
+* Large classrooms may require multiple attendance captures.
+* Students must register using a clear facial image.
+
+---
+
+Future Improvements
+
+* Attendance correction workflow
+* Real-time webcam attendance
+* Attendance export and reporting
+* Mobile application support
+* Enhanced attendance analytics
+* Face quality validation during registration
+* Liveness detection and anti-spoofing measures
+
+---
+
+Contribution
+
+Contributions are welcome.
+
+1. Fork the repository.
+2. Create a feature branch.
+
+git checkout -b feature/my-feature
+
+3. Commit your changes.
+
+git commit -m "Add new feature"
+
+4. Push your branch.
+
+git push origin feature/my-feature
+
 5. Open a Pull Request.
 
 ---
-*Created by [Naishika04](https://github.com/Naishika04)*
+
+AttendX aims to provide a practical, accurate, and user-friendly attendance management solution for modern educational institutions.
